@@ -158,6 +158,16 @@ bg_y = 600
 bg_size = (bg_x, bg_y)
 pygame.display.set_caption("Doodle Jump")  # 設定遊戲視窗標題
 screen = pygame.display.set_mode(bg_size)  # 設定遊戲視窗大小
+###################### 載入圖片 ######################
+try:
+    sprites = load_doodle_sprites()  # 載入遊戲所需
+    use_sprites=True
+    print("f"成功載入圖片{len(sprites)}個精靈圖片")
+except Exception as e:
+    print(f"載入圖片失敗: {e}")
+    print("請確認 images 資料夾是否存在，並且包含所需的圖片檔案。")
+    sprites = None
+    use_sprites=False
 ###################### 主角設定 ######################
 # 設定主角的外觀、位置、移動速度等屬性
 player_w = 30
