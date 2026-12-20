@@ -13,6 +13,7 @@ initial_platform_y = 0
 spring_chance = 0.2  # 記錄彈簧出現的機率
 special_platform_chance = 0.2  # 記錄特殊平台出現的機率
 springs = []  # 記錄彈簧物件的列表
+monsters = []  # 記錄怪獸物件的列表
 
 
 ###################### 定義函式 ######################
@@ -21,6 +22,7 @@ def load_doodle_sprites():
     source_image = pygame.image.load(img_path).convert_alpha()
     sprite_data = {
         "std_platform": (0, 0, 116, 30),
+        "moving_platform": (0, 36, 116, 30),
         "break_platform": (0, 145, 124, 33),
         "spring_normal": (376, 188, 71, 35),
         "player_left_jumping": os.path.join("image", "l.png"),
@@ -145,32 +147,66 @@ class Player:
 
 
 class Platform:
-    def __init__(self, x, y, width, height, color, is_special=False, sprites=None):
+    def __init__(
+        self,
+        x,
+        y,
+        width,
+        height,
+        color,
+        is_special=False,
+        sprites=None,
+        is_moving=False,
+        speed=0,
+    ):
         self.rect = pygame.Rect(x, y, width, height)  # 設定平台的矩形範圍
         self.color = color  # 設定平台的顏色
         self.is_special = is_special  # 設定彈簧是否為特殊彈簧
         self.is_touched = False  # 設定特殊彈簧是否已被觸碰
         self.sprites = sprites  # 設定平台的精靈圖片
+        self.is_moving = is_moving
+        self.speed = speed
 
     def draw(self, display_area):
         if self.is_special and self.is_touched:
             return  # 如果彈簧是特殊彈簧且已被觸碰，則不繪製
-        sprite_key = "break_platform" if self.is_special else "std_platform"
+        if self.is_moving:
+            sprite_key = "moving_platform"
+        elif self.is_special:
+            sprite_key = "break_platform"
+        else:
+            sprite_key = "std_platform"
         if self.sprites and sprite_key in self.sprites:
             sprite = pygame.transform.scale(
                 self.sprites[sprite_key], (self.rect.width, self.rect.height)
             )
             display_area.blit(sprite, self.rect)
         else:
-            pygame.draw.rect(display_area, self.color, self.rect)
+            if self.is_moving:
+                pygame.draw.rect(display_area, (0, 120, 255), self.rect)
+            else:
+                pygame.draw.rect(display_area, self.color, self.rect)
         # 在指定的顯示區域上繪製平台
+
+    def update(self):
+        if not self.is_moving:
+            return
+        self.rect.x += self.speed
+        if self.rect.left <= 0:
+            self.rect.left = 0
+            self.speed = abs(self.speed)
+        elif self.rect.right >= bg_x:
+            self.rect.right = bg_x
+            self.speed = -abs(self.speed)
 
 
 class Spring:
-    def __init__(self, x, y, width, height, color, sprites=None):
+    def __init__(self, x, y, width, height, color, sprites=None, platform=None):
         self.rect = pygame.Rect(x, y, width, height)  # 設定彈簧的矩形範圍
         self.color = color  # 設定彈簧的顏色
         self.sprites = sprites  # 設定彈簧的精靈圖片
+        self.platform = platform
+        self.offset_x = x - platform.rect.x if platform else 0
 
     def draw(self, display_area):
         if self.sprites and "spring_normal" in self.sprites:
@@ -184,6 +220,62 @@ class Spring:
     def move_with_platform(self, dy):
         # 在指定的顯示區域上繪製彈簧
         self.rect.y += dy  # 將彈簧的 y 座標加上 dy，讓彈簧跟著平台移動
+
+    def follow_platform(self):
+        if self.platform:
+            self.rect.x = self.platform.rect.x + self.offset_x
+
+
+class Monster:
+    def __init__(self, x, y, width=42, height=38, platform=None):
+        self.rect = pygame.Rect(x, y, width, height)
+        self.speed = random.choice((-1.8, 1.8))
+        self.alive = True
+        self.animation_frame = 0
+        self.platform = platform
+        self.offset_x = x - platform.rect.x if platform else 0
+
+    def update(self):
+        self.rect.x += self.speed
+        left_bound = self.platform.rect.left if self.platform else 0
+        right_bound = self.platform.rect.right if self.platform else bg_x
+        if self.rect.left <= left_bound:
+            self.rect.left = left_bound
+            self.speed = abs(self.speed)
+        elif self.rect.right >= right_bound:
+            self.rect.right = right_bound
+            self.speed = -abs(self.speed)
+        self.offset_x = self.rect.x - self.platform.rect.x if self.platform else 0
+        self.rect.y = self.platform.rect.top - self.rect.height if self.platform else self.rect.y
+        self.animation_frame = (self.animation_frame + 1) % 60
+
+    def draw(self, display_area):
+        if not self.alive:
+            return
+
+        body_color = (165, 70, 220)
+        outline_color = (70, 30, 100)
+        pygame.draw.rect(display_area, outline_color, self.rect.inflate(4, 4), 3)
+        pygame.draw.rect(display_area, body_color, self.rect)
+
+        eye_y = self.rect.top + 10
+        pygame.draw.circle(display_area, (255, 255, 255),
+                           (self.rect.left + 12, eye_y), 7)
+        pygame.draw.circle(display_area, (255, 255, 255),
+                           (self.rect.right - 12, eye_y), 7)
+        pygame.draw.circle(display_area, (30, 30, 30),
+                           (self.rect.left + 14, eye_y), 3)
+        pygame.draw.circle(display_area, (30, 30, 30),
+                           (self.rect.right - 14, eye_y), 3)
+
+        bounce = 2 if self.animation_frame < 30 else 0
+        mouth_rect = pygame.Rect(
+            self.rect.left + 10,
+            self.rect.bottom - 14 - bounce,
+            self.rect.width - 20,
+            8,
+        )
+        pygame.draw.rect(display_area, (255, 180, 180), mouth_rect)
 
 
 ###################### 初始化設定 ######################
@@ -239,6 +331,14 @@ platform = Platform(
 )
 # 建立平台物件，設定位置、大小與顏色
 platforms.append(platform)  # 將平台物件加入平台列表
+if score > 50 and random.random() < 0.20:
+    monster_x = platform.rect.centerx - 21
+    monster = Monster(
+        max(platform.rect.left, min(monster_x, platform.rect.right - 42)),
+        platform.rect.top - 38,
+        platform=platform,
+    )
+    monsters.append(monster)
 platform_count = random.randint(8, 10) + 10  # 隨機生成平台數量
 for i in range(platform_count):
     x = random.randint(0, bg_x - platform_w)  # 隨機生成平台的 x 座標
@@ -248,13 +348,22 @@ for i in range(platform_count):
     )  # 建立平台物件，設定位置、大小與顏色
     platforms.append(platform)  # 將平台物件加入平台列表
 
+if len(platforms) > 3:
+    monster_platform = platforms[3]
+    monster = Monster(
+        monster_platform.rect.centerx - 21,
+        monster_platform.rect.top - 38,
+        platform=monster_platform,
+    )
+    monsters.append(monster)
+
 ######################字行設定 ######################
 font = pygame.font.SysFont("Microsoft JhengHei", 24)  # 設定字型與大小
 
 
 ###################### 自訂程式 ######################
 def update_camera():
-    global score, initial_player_y, springs
+    global score, initial_player_y, springs, monsters
     screen_middle = bg_y // 2
     if player.rect.y < screen_middle:
         camera_move = screen_middle - player.rect.y
@@ -264,6 +373,8 @@ def update_camera():
             platform.rect.y += camera_move
         for spring in springs:
             spring.move_with_platform(camera_move)
+        for monster in monsters:
+            monster.rect.y += camera_move
         y_min = bg_y
         for platform in platforms[:]:
             if platform.rect.top > bg_y:
@@ -273,6 +384,9 @@ def update_camera():
         for spring in springs[:]:
             if spring.rect.top > bg_y:
                 springs.remove(spring)
+        for monster in monsters[:]:
+            if monster.rect.top > bg_y:
+                monsters.remove(monster)
         if len(platforms) < platform_count:
             x = random.randint(0, bg_x - platform_w)  # 隨機生成平台的 x 座標
             y = y_min - 60  # 計算平台的 y 座標，讓平台間隔一定距離
@@ -282,8 +396,18 @@ def update_camera():
                     x, y, platform_w, platform_h, (255, 0, 0), True, sprites
                 )
             else:
+                is_moving = score > 50 and random.random() < 0.25
+                move_speed = random.choice((-3, 3)) if is_moving else 0
                 platform = Platform(
-                    x, y, platform_w, platform_h, (100, 100, 100), False, sprites
+                    x,
+                    y,
+                    platform_w,
+                    platform_h,
+                    (100, 100, 100),
+                    False,
+                    sprites,
+                    is_moving,
+                    move_speed,
                 )  # 建立平台物件，設定位置、大小與顏色
 
             platforms.append(platform)  # 將平台物件加入平台列表
@@ -295,19 +419,26 @@ def update_camera():
                 )  # 計算彈簧的 x 座標，讓彈簧置中於平台
                 spring_y = platform.rect.y - spring_h  # 計算彈簧的 y
                 spring = Spring(
-                    spring_x, spring_y, spring_w, spring_h, (255, 215, 0), sprites
+                    spring_x,
+                    spring_y,
+                    spring_w,
+                    spring_h,
+                    (255, 215, 0),
+                    sprites,
+                    platform,
                 )
                 # 建立彈簧物件，設定位置、大小與顏色
                 springs.append(spring)  # 將彈簧物件加入彈簧列表
 
 
 def reset_game():
-    global score, game_over, platforms, initial_player_y, highest_score, springs
+    global score, game_over, platforms, initial_player_y, highest_score, springs, monsters
     player.rect.x = (bg_x - player_w) // 2
     player.rect.y = bg_y - player_h - 50
     player.velocity_y = 0
     platforms.clear()
     springs.clear()
+    monsters.clear()
     platform_x = (bg_x - platform_w) // 2
     platform_y = bg_y - platform_h - 10
     platform = Platform(
@@ -321,6 +452,14 @@ def reset_game():
             x, y, platform_w, platform_h, (100, 100, 100), False, sprites
         )  # 建立平台物件，設定位置、大小與顏色
         platforms.append(platform)  # 將平台物件加入平台列表
+    if len(platforms) > 3:
+        monster_platform = platforms[3]
+        monster = Monster(
+            monster_platform.rect.centerx - 21,
+            monster_platform.rect.top - 38,
+            platform=monster_platform,
+        )
+        monsters.append(monster)
     if random.random() < spring_chance:  # 根據彈簧出現的機率決定是否生成彈簧
         spring_w = 35
         spring_h = 20
@@ -329,7 +468,13 @@ def reset_game():
         )  # 計算彈簧的 x 座標，讓彈簧置中於平台
         spring_y = platform.rect.y - spring_h  # 計算彈簧的 y 座標，讓彈簧置於平台上方
         spring = Spring(
-            spring_x, spring_y, spring_w, spring_h, (255, 215, 0, sprites)
+            spring_x,
+            spring_y,
+            spring_w,
+            spring_h,
+            (255, 215, 0),
+            sprites,
+            platform,
         )  # 建立彈簧物件，設定位置、大小與顏色
         springs.append(spring)  # 將彈簧物件加入彈簧列表
     score = 0
@@ -351,6 +496,24 @@ while True:
         if keys[pygame.K_RIGHT]:  # 如果按下右方向鍵
             player.move(1, bg_x)  # 主角向右移動
 
+        for platform in platforms:
+            platform.update()
+        for spring in springs:
+            spring.follow_platform()
+        for monster in monsters:
+            monster.update()
+            if player.rect.colliderect(monster.rect):
+                if player.velocity_y > 0 and player.rect.bottom - monster.rect.top < 24:
+                    monster.alive = False
+                    monsters.remove(monster)
+                    player.velocity_y = player.jump_power
+                    score += 50
+                    if jump_sound:
+                        jump_sound.play()
+                else:
+                    game_over = True
+                    if score > highest_score:
+                        highest_score = score
         player.apply_gravity()  # 應用重力影響主角
         if not player.check_spring_collision(springs):  # 檢查主角是否與彈簧碰撞
             player.check_platform_collision(platforms)  # 檢查主角是否與平台碰
@@ -370,6 +533,8 @@ while True:
         platform.draw(screen)  # 在遊戲視窗上繪製平台
     for spring in springs:
         spring.draw(screen)  # 在遊戲視窗上繪製彈簧
+    for monster in monsters:
+        monster.draw(screen)
     player.draw(screen)  # 在遊戲視窗上繪製主角
     score_text = font.render(f"分數: {score}", True, (255, 255, 255))
     screen.blit(score_text, (10, 10))  # 在遊戲視窗上顯示分數
